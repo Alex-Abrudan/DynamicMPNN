@@ -388,3 +388,47 @@ def test_af2ig_marks_a_job_whose_prediction_never_appeared(tmp_path):
 
     assert {result.status for result in run_results.values()} == {"failed"}
     assert all("no prediction" in result.error for result in run_results.values())
+
+
+def test_af2ig_does_not_inherit_a_stale_prediction(tmp_path):
+    """A rerun must not score the previous run's coordinates as new ones.
+
+    Output directories are reused across runs, so a job the batch skips
+    would otherwise keep its old prediction.pdb and pass the completeness
+    check - reporting stale metrics as a fresh result.
+    """
+    from dynamicmpnn.eval.af2ig import run_af2ig_jobs
+
+    bundle = _bundle(tmp_path)
+    guesses = prepare_guesses(bundle, tmp_path / "af2ig" / "guesses")
+    jobs = build_af2ig_jobs(
+        (SampleRecord(sequence_id="sample_000", sequence="AAAA"),), guesses, tmp_path / "af2ig" / "raw"
+    )
+
+    # Leave behind what a previous run would have written.
+    for job in jobs:
+        job.output_dir.mkdir(parents=True, exist_ok=True)
+        _write_pdb(job.output_dir / "prediction.pdb", 4)
+        (job.output_dir / "confidences.json").write_text('{"plddt": [99.0]}', encoding="utf-8")
+
+    # /bin/true exits 0 and writes nothing, standing in for a batch that
+    # reported success but produced no prediction for these jobs.
+    run_results = run_af2ig_jobs(
+        "/bin/true", jobs, script="ignored", params_dir=str(tmp_path), initial_guess_dir=None
+    )
+
+    assert {result.status for result in run_results.values()} == {"failed"}
+    for job in jobs:
+        assert not (job.output_dir / "prediction.pdb").exists()
+        assert not (job.output_dir / "confidences.json").exists()
+
+
+def test_af2ig_env_error_names_its_own_config_path():
+    """The shared helper used to blame eval.af3.env for an af2ig mistake."""
+    from omegaconf import OmegaConf
+
+    from dynamicmpnn.eval.pipeline import _build_af2ig_settings
+
+    cfg = OmegaConf.create({"eval": {"af2ig": {"env": "NOT_A_MAPPING"}}})
+    with pytest.raises(ValueError, match=r"eval\.af2ig\.env"):
+        _build_af2ig_settings(cfg)

@@ -128,12 +128,12 @@ def _optional_path(value: object) -> str | None:
     return str(_resolve_input_path(path_text))
 
 
-def _optional_env_map(value: object) -> dict[str, str]:
+def _optional_env_map(value: object, config_path: str = "eval.af3.env") -> dict[str, str]:
     if value is None:
         return {}
     if OmegaConf.is_dict(value) or isinstance(value, dict):
         return {str(key): str(val) for key, val in dict(value).items()}
-    raise ValueError("eval.af3.env must be a mapping of environment variable names to string values")
+    raise ValueError(f"{config_path} must be a mapping of environment variable names to string values")
 
 
 def _resolve_input_path(path_value: object) -> Path:
@@ -250,7 +250,7 @@ def _build_af2ig_settings(cfg: DictConfig) -> dict[str, object]:
         "params_dir": _optional_path(af2ig_cfg.get("params_dir")),
         "initial_guess_dir": _optional_path(af2ig_cfg.get("initial_guess_dir")),
         "env_script": _optional_path(af2ig_cfg.get("env_script")),
-        "env": _optional_env_map(af2ig_cfg.get("env")),
+        "env": _optional_env_map(af2ig_cfg.get("env"), "eval.af2ig.env"),
         "num_recycles": int(af2ig_cfg.get("num_recycles", 1)),
         "template_backbone": bool(af2ig_cfg.get("template_backbone", True)),
     }

@@ -124,6 +124,15 @@ def run_af2ig_jobs(
         raise ValueError("AF2 initial-guess batching requires a shared output root")
     batch_output_dir.mkdir(parents=True, exist_ok=True)
 
+    # A rerun writes into the directories the last run used. Without this, a
+    # job the batch skips or fails on would keep its previous prediction, and
+    # the existence check below would pass it as completed - scoring stale
+    # coordinates as a fresh result.
+    for job in jobs:
+        job.output_dir.mkdir(parents=True, exist_ok=True)
+        for stale_name in ("prediction.pdb", "confidences.json", "error.txt"):
+            (job.output_dir / stale_name).unlink(missing_ok=True)
+
     manifest_path = write_af2ig_manifest(jobs, batch_output_dir.parent / "manifest.json")
     command = [
         *shlex.split(executable),
