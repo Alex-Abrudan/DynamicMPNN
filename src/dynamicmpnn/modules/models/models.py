@@ -1194,6 +1194,22 @@ class DynamicMPNN(torch.nn.Module):
         `forced_seq` teacher-forces the decode, which is how equivalence is
         checked without stochastic draws in the way.
 
+        Memory: peak live allocation scales with total decoded nodes, roughly
+        3 GiB per 1000 nodes at 16 samples (measured: 9.1 GiB for 2904 nodes,
+        26.5 GiB for 8653). The periodic refresh dominates it, since it builds
+        messages for every edge among already-decoded nodes and peaks on the
+        last refresh of the longest graph.
+
+        Because that refresh allocates a differently-sized tensor each time it
+        fires, it fragments PyTorch's caching allocator badly: batching 16 long
+        proteins reserved 92.7 of 95 GiB while only 26.5 GiB was live. Set
+
+            PYTORCH_ALLOC_CONF=expandable_segments:True
+
+        before the first CUDA allocation and that falls to 32.9 GiB. Without it,
+        large batches of long proteins can exhaust a card that has ample room
+        for the live tensors.
+
         Requires `n_edge_gvps == 0`; see `_decoder_updates_edge_features`.
         `sample()` falls back to `sample_v3` in that case, but this raises for
         callers that reach it directly rather than returning wrong numbers.
